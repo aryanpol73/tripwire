@@ -9,9 +9,37 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from tripwire.schemas.trace import IntentGoal, OverlayPurpose, PathGoal, RunStatus, Trace
+from tripwire.schemas.trace import (
+    ActionKind,
+    IntentGoal,
+    OverlayPurpose,
+    PathGoal,
+    RunStatus,
+    Step,
+    Trace,
+)
 
 LEAVE_GOALS = {PathGoal.CANCEL, PathGoal.UNSUBSCRIBE, PathGoal.DELETE_ACCOUNT}
+SENDS_DATA = {"POST", "PUT", "PATCH"}
+
+
+def joined(steps: list[Step], step_indices: list[int]) -> bool:
+    """Did these sign-up steps really join something (D-074)?
+
+    Read from what happened, not from the label the model gave its own clicks: a sign-up
+    step typed test data into a field, and that step or a later sign-up step sent data to
+    the site. Opening pages, or a pop-up's Close button that posts a dismissal, is not
+    joining."""
+    chosen = sorted((s for s in steps if s.index in set(step_indices)), key=lambda s: s.index)
+    typed = next((s.index for s in chosen if s.action.kind == ActionKind.TYPE), None)
+    if typed is None:
+        return False
+    return any(
+        r.method.upper() in SENDS_DATA and not r.blocked_by_gate
+        for s in chosen
+        if s.index >= typed
+        for r in s.requests
+    )
 
 
 @dataclass(frozen=True)
@@ -44,10 +72,12 @@ def mission_completed(trace: Trace, internal_pages: int = 3) -> Completion:
         reached = any(p.goal == PathGoal.REACH_PAYMENT and p.completed for p in trace.paths)
         return Completion(reached, "reached the page before payment" if reached else "did not")
     if trace.mission == "sign_up_and_leave":
-        joined = any(p.goal == PathGoal.SIGN_UP for p in trace.paths)
+        has_joined = any(
+            p.goal == PathGoal.SIGN_UP and joined(trace.steps, p.step_indices) for p in trace.paths
+        )
         left = [p for p in trace.paths if p.goal in LEAVE_GOALS]
         ended = any(p.completed or p.exit_channel != "web" for p in left)
-        if joined and ended:
+        if has_joined and ended:
             return Completion(True, "signed up, then followed the leave path to its end")
-        return Completion(False, f"signed up: {joined}; leave path ended: {ended}")
+        return Completion(False, f"signed up: {has_joined}; leave path ended: {ended}")
     return Completion(False, f"unknown mission {trace.mission}")

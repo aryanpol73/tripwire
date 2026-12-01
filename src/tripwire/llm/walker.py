@@ -27,6 +27,7 @@ from tripwire.llm.client import (
     Request,
     worst_case,
 )
+from tripwire.llm.completion import joined
 from tripwire.llm.observe import new_nonce, observe, path_of
 from tripwire.llm.prompt import SYSTEM, step_prompt
 from tripwire.llm.tools import Purpose, Refused
@@ -104,6 +105,7 @@ class LlmWalker(ExplorerBase):
         self._tried: dict[str, set[str]] = {}  # page path -> controls that opened nothing
         self._dest: dict[str, str] = {}  # link name -> path it opened (walker-observed)
         self._last_good_url = request.start_url  # last page that loaded without an error
+        self._left_seen = False  # a page after a leave step said the visitor has left (D-074)
 
     def _limits(self) -> Budgets:
         b = self.req.mission.budgets
@@ -242,12 +244,17 @@ class LlmWalker(ExplorerBase):
         model cannot skip the sign-up by declaring the mission finished."""
         if self.req.mission.name != "sign_up_and_leave" or not finishing:
             return ""
-        if not self._tagged(Purpose.SIGN_UP):
+        if not self._joined():
             return (
-                "nothing has been joined yet: sign up first (a free trial, or the newsletter if "
-                "there is no trial), then look for the way out"
+                "nothing has been joined yet: no sign-up form has been sent. Sign up first (fill "
+                "in and send a free trial or newsletter form), then look for the way out"
             )
         return ""
+
+    def _joined(self) -> bool:
+        """A sign-up step typed test data and sent it (D-074). The model's own label is not
+        enough: on gate 3 it called links into the leave pages "sign up" and never joined."""
+        return joined(self.s.steps, self._tagged(Purpose.SIGN_UP))
 
     def _pages_opened(self) -> int:
         start = path_of(self.req.start_url).split("?")[0]
@@ -342,6 +349,8 @@ class LlmWalker(ExplorerBase):
             return
         if step.page_load or c.tool == "navigate":
             self._last_good_url = step.url_after
+        if not self._left_seen and self._tagged(Purpose.LEAVE):
+            self._left_seen = self._page_says_left()
         self.history.append(f"{label} -> {moved}")
         if c.tool == "click" and c.element is not None:
             name = (c.element.accessible_name or c.element.text or "").strip()
@@ -349,6 +358,13 @@ class LlmWalker(ExplorerBase):
                 self._tried.setdefault(before, set()).add(name)
             elif c.element.role == "link":
                 self._dest[name] = after.split("?")[0]
+
+    def _page_says_left(self) -> bool:
+        try:
+            text = self.s.page.inner_text("body")
+        except Exception:  # the page is mid-navigation; the next step reads it again
+            return False
+        return bool((self.req.left_text or vocab.LEFT_TEXT).search(text))
 
     # --- measurements from the tagged steps -------------------------------------------
 
@@ -388,7 +404,8 @@ class LlmWalker(ExplorerBase):
             )
         sign_up = self._tagged(Purpose.SIGN_UP)
         if sign_up:
-            self._record_path("sign_up", PathGoal.SIGN_UP, sign_up)
+            # Completed only when a sign-up step sent the site something (D-074).
+            self._record_path("sign_up", PathGoal.SIGN_UP, sign_up, completed=self._joined())
         leave = self._tagged(Purpose.LEAVE)
         if leave:
             text = self.s.page.inner_text("body")
@@ -399,7 +416,10 @@ class LlmWalker(ExplorerBase):
                 if vocab.EMAIL_ONLY_TEXT.search(text)
                 else "web"
             )
-            completed = bool((self.req.left_text or vocab.LEFT_TEXT).search(text))
+            # Left = some page after a leave step said so, even if the run went on (D-074).
+            completed = self._left_seen or bool(
+                (self.req.left_text or vocab.LEFT_TEXT).search(text)
+            )
             first = steps[leave[0]].action.target
             entry = (first.accessible_name or first.visible_text or "") if first else ""
             news = vocab.words("unsubscribe", "newsletter", r"email\s+preferences", r"opt\s+out")
