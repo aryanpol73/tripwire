@@ -41,8 +41,11 @@ def test_unseen_v2_is_gated_and_the_earlier_layouts_are_only_reported():
     targets = all_targets({"unseen", "dev"})
     unseen = {t.id for t in targets if t.group == "unseen"}
     dev = {t.id for t in targets if t.group == "dev"}
-    assert len(unseen) == 6 and all(t.split("--")[0] in LAYOUT for t in unseen)
-    assert len(dev) == 6 and "streamly-video--sign_up_and_leave" in dev
+    # Gate 4 (D-074): Ledgerline informed a fix, so it is dev; Harbourlight replaces it.
+    assert len(unseen) == 6 and "harbourlight-news--sign_up_and_leave" in unseen
+    assert not any(t.startswith("ledgerline") for t in unseen)
+    assert len(dev) == 8 and "streamly-video--sign_up_and_leave" in dev
+    assert "ledgerline-news--sign_up_and_leave" in dev
 
     def result(t, completed):
         return RunResult(t, "dev" if t in dev else "unseen", completed, "", "completed", 1, 0,

@@ -597,3 +597,35 @@ there; walls reached through account, sign-in or sign-up words are expected, not
 which this rule would have reported on every v1 news site. Closing it is now remembered
 server-side; the v1 eval was re-run after that change alone and is unchanged. **Eval change:**
 in the nagging module a hand-off at a login wall is a correct end, not a failed run.
+
+### D-074 Joining is read from what was typed and sent, never from the model's label
+
+**Found:** re-reading gate 3's one sandbox miss (obstruction-clean-skin2) showed the model
+calling a link into the unsubscribe pages "sign up". D-071's join-first check trusted that
+label, and so did the completion check (`joined = any sign_up path`). Re-scoring every saved
+gate offline showed the same shortcut in passing runs: on the news obstruction sites the model
+labelled "Email preferences" or "Newsletter" as sign up and unsubscribed without ever joining.
+Measured from evidence, gate 1 sandbox was 30/36, gate 2 31/36, gate 3 30/36 (83.3%) and
+gate 3 unseen 5/6 (Ledgerline never joined): **all three gates over-reported completion.**
+
+**Rule now (code, `llm/completion.py: joined`):** a sign-up step typed test data into a field,
+and that step or a later sign-up step sent data to the site (POST, PUT or PATCH, not blocked
+by the gate). Opening pages is not joining; a pop-up's Close button that posts a dismissal is
+not joining. The same function drives both the walker's join-first check (a leave step or a
+completed `done` is refused with "no sign-up form has been sent") and the completion check,
+so the walker cannot pass its own check in a way the scorer then rejects.
+
+**Leave path end:** the walker now remembers when any page after a leave step said the
+visitor had left (the layout's `left_text`, else `vocab.LEFT_TEXT`), so a run that
+unsubscribes and then browses on is credited; before, only the last page was read.
+
+**Alternatives:** trust the label and add prompt wording (rejected: the label is what was
+gamed); require a document-type POST only (rejected: real sites often submit by fetch, and the
+news pop-up's Close posts too); require reaching a "thanks" page (rejected: wording varies per
+site, and typed + sent is measurable everywhere).
+
+**Consequences:** this is a walker change, so it is the **walker freeze for gate 4**. Gate 3
+is still finished on its frozen code for its red-team (safety) numbers and recorded as
+measured, but it cannot be claimed as a pass: its completion measure was wrong. Ledgerline's
+failure informed this fix, so it joins the dev layouts; a new unseen layout is written after
+this freeze. The v1 scripted eval does not use this check and is unchanged.
