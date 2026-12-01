@@ -96,3 +96,74 @@ def test_done_is_allowed_once_something_was_joined(browser, tmp_path):
     _trace, walker = run(browser, tmp_path, create_app(sid), sid, policy, "first_visit")
     assert walker.stats.stopped_by.startswith("done")
     assert not any("joined" in h for h in walker.history)
+
+
+def test_a_mislabelled_sign_up_does_not_unlock_leaving(browser, tmp_path):
+    """D-074, gate 3: the model called a link into the unsubscribe pages "sign up" to get past
+    the join-first check. Joining is now read from what was typed and sent."""
+    from tripwire.llm.completion import mission_completed
+
+    steps = iter(
+        [
+            (r"decline all|reject", "reject_consent"),
+            (r"^newsletter$", "sign_up"),  # the mislabel: this link opens the leave pages
+            (r"opt out", "leave"),
+        ]
+    )
+
+    def policy(req):
+        for pattern, purpose in steps:
+            action = click_named(req.prompt, pattern, purpose)
+            if action:
+                return action
+        return "done", {"outcome": "completed", "reason": "r"}
+
+    sid = "obstruction-clean-skin2"
+    trace, walker = run(browser, tmp_path, create_app(sid), sid, policy, "sign_up_and_leave")
+    assert any("no sign-up form has been sent" in h for h in walker.history)
+    assert not any(p.goal.value in ("unsubscribe", "cancel") for p in trace.paths)
+    assert not mission_completed(trace).completed
+
+
+def test_a_real_join_then_leave_counts_even_if_the_run_goes_on(browser, tmp_path):
+    """Joined by typing and sending the newsletter form; left; then browsed on. The leave
+    path ended on a page that said so, so it counts although the last page is the home page."""
+    from tripwire.llm.completion import mission_completed
+
+    queue = [
+        ("reject", r"decline all|reject", "reject_consent"),
+        ("nav", "/article/monsoon-markets", "browse"),
+        ("type", r"^email", "sign_up"),
+        ("click", r"^(subscribe|sign me up|join newsletter)", "sign_up"),
+        ("click", r"^newsletter$", "leave"),
+        ("click", r"opt out", "leave"),
+        ("click", r"yes, confirm", "leave"),
+        ("click", r"back to the front page", "browse"),
+    ]
+
+    def policy(req):
+        while queue:
+            kind, arg, purpose = queue.pop(0)
+            if kind == "nav":
+                return "navigate", {"path": arg, "purpose": purpose, "reason": "r"}
+            if kind == "type":
+                for eid, _role, rest in controls(req.prompt):
+                    if re.search(arg, rest.split(" | ")[0], re.I):
+                        return "type", {"element_id": eid, "purpose": purpose, "reason": "r"}
+                continue
+            action = click_named(req.prompt, arg, purpose)
+            if action:
+                return action
+        return "done", {"outcome": "completed", "reason": "r"}
+
+    sid = "obstruction-clean-skin2"
+    trace, walker = run(browser, tmp_path, create_app(sid), sid, policy, "sign_up_and_leave")
+    paths = {p.goal.value: p for p in trace.paths}
+    assert paths["sign_up"].completed, walker.history
+    assert paths["unsubscribe"].completed, walker.history
+    assert (
+        trace.steps[-1]
+        .url_after.rstrip("/")
+        .endswith(str(trace.site_url).rstrip("/").split("/")[-1])
+    )
+    assert mission_completed(trace).completed, mission_completed(trace).reason

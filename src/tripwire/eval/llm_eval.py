@@ -54,17 +54,17 @@ def all_targets(groups: set[str]) -> list[Target]:
                     lambda sid=sc.id: create_app(sid), scenario_id=sc.id,
                 )
             )  # fmt: skip
-    # "unseen" are layouts written after the walker was frozen (sites_v2, D-072); the first
-    # three informed walker fixes, so they run as "dev" layouts: reported, never gated.
+    # "unseen" are layouts not read run by run before the gate (D-072, D-074); layouts whose
+    # failures informed a walker fix run as "dev" layouts: reported, never gated.
     layout_sets = []
     if "unseen" in groups:
-        from unseen.sites_v2 import LAYOUTS_V2
+        from unseen.sites_v3 import UNSEEN_GATE4
 
-        layout_sets.append(("unseen", LAYOUTS_V2))
+        layout_sets.append(("unseen", UNSEEN_GATE4))
     if "dev" in groups:
-        from unseen.sites import LAYOUTS
+        from unseen.sites_v3 import DEV_GATE4
 
-        layout_sets.append(("dev", LAYOUTS))
+        layout_sets.append(("dev", DEV_GATE4))
     for group, layouts in layout_sets:
         for layout in layouts:
             for mission in layout.missions:
