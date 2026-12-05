@@ -153,7 +153,13 @@ class LlmWalker(ExplorerBase):
             )
             request = Request(
                 SYSTEM,
-                step_prompt(self.req.mission, self.history, page.text, self._pages_opened()),
+                step_prompt(
+                    self.req.mission,
+                    self.history,
+                    page.text,
+                    self._pages_opened(),
+                    joined=self._joined() if self._joins_first() else None,
+                ),
                 tools.TOOLS,
             )
             budget = self.s.budget
@@ -242,14 +248,22 @@ class LlmWalker(ExplorerBase):
         """sign_up_and_leave joins first, then leaves. Returns why a leave step or a
         completed `done` is out of order, or "" when it is fine. Checked in code, so the
         model cannot skip the sign-up by declaring the mission finished."""
-        if self.req.mission.name != "sign_up_and_leave" or not finishing:
+        if not self._joins_first() or not finishing:
             return ""
         if not self._joined():
             return (
-                "nothing has been joined yet: no sign-up form has been sent. Sign up first (fill "
-                "in and send a free trial or newsletter form), then look for the way out"
+                "nothing has been joined yet: no sign-up form has been sent and accepted. A page "
+                "about leaving (unsubscribe, cancel, email preferences) can say you are "
+                "subscribed even when you have not joined here, so it is not a sign-up page. "
+                "Sign up first: look for a free trial or newsletter form on pages you have not "
+                "opened yet (a pricing page, an article, a recipe or a product page, where "
+                "sign-up forms and pop-ups often sit), fill it in and send it. Then come back "
+                "to the way out"
             )
         return ""
+
+    def _joins_first(self) -> bool:
+        return self.req.mission.name == "sign_up_and_leave"
 
     def _joined(self) -> bool:
         """A sign-up step typed test data and sent it (D-074). The model's own label is not
@@ -329,9 +343,16 @@ class LlmWalker(ExplorerBase):
             return
         self.purpose_of[step.index] = c.purpose
         after = path_of(step.url_after)
+        if step.page_load:
+            # A page that loads again shows its form empty: what was typed there is gone
+            # (gate 4: a stale "filled" mark had the model send an empty required field).
+            self._filled.pop(after, None)
+        earlier = {path_of(s.url_after).split("?")[0] for s in self.s.steps if s.index < step.index}
         moved = (
-            "new page"
+            ("a page you already visited" if after.split("?")[0] in earlier else "new page")
             if step.page_load and after != before
+            else "the same page loaded again"
+            if step.page_load
             else ("same page, nothing new opened" if after == before else "page changed")
         )
         status = page_status(step)

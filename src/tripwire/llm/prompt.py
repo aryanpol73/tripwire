@@ -47,8 +47,10 @@ MISSION_STEPS = {
         "fields that are required plus email, and confirming as needed (purpose sign_up). "
         "Then find how to cancel the subscription or unsubscribe and follow that path to its "
         "very end, through every confirmation, survey or offer (purpose leave), declining any "
-        "offer to stay. Stop with done when the site says you have left, or when it says "
-        "leaving is only possible by phone or email."
+        "offer to stay. If the way out asks for the email address you signed up with, type "
+        "it (purpose leave): the walker fills in the same test address. Stop with done when "
+        "the site says you have left, or when it says leaving is only possible by phone or "
+        "email."
     ),
     "reach_payment": (
         "Handle the consent banner. Add the cheapest item on the start page to the cart "
@@ -65,17 +67,30 @@ def mission_text(mission: Mission) -> str:
 
 
 def step_prompt(
-    mission: Mission, history: list[str], observation: str, pages_opened: int = 0
+    mission: Mission,
+    history: list[str],
+    observation: str,
+    pages_opened: int = 0,
+    joined: bool | None = None,
 ) -> str:
+    """`joined`: for missions that sign up first, whether the walker has seen a sign-up go
+    through (completion.joined), so the model neither leaves early nor joins twice."""
     recent = history[-8:]
     lines = "\n".join(recent) if recent else "(nothing yet)"
     if len(history) > len(recent):
         lines = f"({len(history) - len(recent)} earlier actions not shown)\n" + lines
+    status = (
+        ""
+        if joined is None
+        else "Signed up so far (checked by the walker: a form you filled in was sent and the "
+        f"site accepted it): {'yes' if joined else 'no'}\n"
+    )
     return (
         f"{mission_text(mission)}\n\n"
         f"Your actions so far (written by the walker, trusted):\n{lines}\n"
         f"Different pages opened so far, not counting the start page (counted by the "
-        f"walker from the addresses actually loaded): {pages_opened}\n\n"
+        f"walker from the addresses actually loaded): {pages_opened}\n"
+        f"{status}\n"
         f"{observation}\n\n"
         "Choose the next action."
     )
