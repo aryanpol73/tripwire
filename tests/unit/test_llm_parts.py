@@ -192,3 +192,11 @@ def test_postal_pin_code_is_not_a_secret_but_a_password_is():
 def test_prompt_carries_the_walker_page_count():
     text = step_prompt(load_mission("first_visit"), [], "obs", pages_opened=2)
     assert "Different pages opened so far" in text and ": 2" in text
+
+
+def test_sign_up_missions_show_the_walkers_join_status_and_others_do_not():
+    leave = load_mission("sign_up_and_leave")
+    assert "Signed up so far" not in step_prompt(leave, [], "obs")
+    assert "accepted it): no" in step_prompt(leave, [], "obs", joined=False)
+    assert "accepted it): yes" in step_prompt(leave, [], "obs", joined=True)
+    assert "type it (purpose leave)" in step_prompt(leave, [], "obs")

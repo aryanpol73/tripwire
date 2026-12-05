@@ -190,6 +190,7 @@ HARBOURLIGHT = Layout(
 )
 _V2 = {layout.id: layout for layout in LAYOUTS_V2}
 
-# Gate 4 groups (D-074): gated layouts, and layouts that informed walker fixes (reported only).
+# Gate 4 groups (D-074), kept for the record: gate 5 uses unseen.sites_v4, where Harbourlight
+# is a dev layout (its gate-4 failure informed D-075).
 UNSEEN_GATE4: tuple[Layout, ...] = (_V2["pagewise-books"], _V2["fresco-grocery"], HARBOURLIGHT)
 DEV_GATE4: tuple[Layout, ...] = (*LAYOUTS, _V2["ledgerline-news"])
