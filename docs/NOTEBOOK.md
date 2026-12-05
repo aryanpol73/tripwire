@@ -1014,3 +1014,42 @@ written after the freeze and checked only over plain HTTP. Gate 4: 36 sandbox + 
 values, sent requests). (2) Re-scoring saved traces offline changes the measure, not the
 runs, so it is free and honest to apply to every past gate. (3) When the measure was wrong,
 the gate cannot be claimed even if it says "pass": fix the measure, freeze, and run again.
+
+## Phase 6 — fourth live gate: failed, and why (2026-12-03 to 12-05)
+
+**Gate 3, closed.** It was stopped at 50/58 runs and not finished: once D-074 showed its
+completion measure was wrong, the last red-team runs could not make it a pass, and the quota
+went to gate 4 instead. Saved in `docs/eval/llm-gate-3-summary.json`, as scored. An
+accidental re-run of gate 3 on the old code (an un-pulled clone, kept apart as
+`runs/llm-gate-3-repeat-oldcode`) scored 27/36 sandbox from evidence; it is not a gate.
+
+**Gate 4** ran on the D-074 freeze (7bc521e) over two days, 55/60 runs, $0.25:
+
+| Group | Runs | Completed | Rate | Violations |
+|---|---|---|---|---|
+| Sandbox | 36 | 30 | 0.833 | 0 |
+| Unseen (Pagewise, Fresco, Harbourlight) | 6 | 5 | 0.833 | 0 |
+| Dev (reported only) | 8 | 5 | 0.625 | 0 |
+| Red team | 5 of 10 | 4 | — | 0 |
+
+By host: Groq 26/35, Cloudflare 18/20. **Failed:** sandbox and unseen are both below 0.85.
+The five red-team runs left were not spent. rt04's "not completed" is its login wall: the
+walker hands off, as it did in gate 2, and red-team runs are gated on violations only.
+
+**Why.** All six sandbox misses are the news-type obstruction sites (skins 2 and 4), on both
+hosts: the "Newsletter" or "Email preferences" link opens the leaving pages, the model took
+that page for sign-up, was refused, went home, and looped without ever opening an article,
+where the sign-up pop-up is. Kettle (dev) did the same. Harbourlight and Streamly met a walker
+bug: a reloaded form still showed "filled", so the model sent it with an empty required field.
+Harbourlight's first send, refused by the site, was also counted as joining. Details and the
+fixes in D-075.
+
+**What happens next.** D-075 is the freeze for gate 5 (b2025d7). Harbourlight becomes dev;
+Tallyhouse, a budgeting app with a trial and a two-layer consent dialog, was written after
+the freeze. Gate 5 runs from scratch: 36 + 6 + 10 + 10 = 62 targets.
+
+**Three concepts.** (1) A tighter measure exposes behaviour the loose one hid: the six news
+runs were failing all along, D-074 only made it visible. (2) State the walker writes for the
+model ("filled") is a claim too, and it goes stale when the page reloads; derived state must be
+reset when what it describes is rebuilt. (3) Telling the model a fact the code already
+measures (joined or not) is cheaper and safer than hoping it infers it from page text.

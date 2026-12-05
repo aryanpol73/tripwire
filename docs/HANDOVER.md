@@ -9,15 +9,13 @@ repository on the day it was written; where a number is quoted, its source file 
 
 ## 0. If you read nothing else
 
-1. **Phase 6 is not passed yet, and gate 3 cannot be claimed (update 2026-12-01, D-074).**
-   Gate 3 is being finished on its frozen code only for its red-team (safety) numbers. Its
-   completion numbers were inflated: the model labelled links into the leave pages "sign up"
-   and both checks trusted the label. From evidence, gate 3 is sandbox 30/36 and unseen 5/6,
-   both 83.3%. The fix is on branch `phase-6/scoring-evidence` (the walker freeze for
-   **gate 4**). Do not merge code into `main` until gate 3 says `"complete": true`. Section 9
-   says what to do next.
-2. **PR #14 (`phase-9/nagging`) is finished but must wait** until gate 3 is complete. Then
-   merge it and check CI, and merge `phase-6/scoring-evidence` after it, before gate 4.
+1. **Phase 6 is not passed yet (update 2026-12-05, D-075).** Gate 3 was flawed (D-074) and
+   stopped at 50/58. Gate 4 ran on the D-074 freeze and **failed**: sandbox 30/36 and unseen
+   5/6, both 83.3%, 0 red-team violations. The fixes (D-075) are on branch
+   `phase-6/gate-5-fixes`, the walker freeze for **gate 5**. Once that PR is merged, run
+   gate 5 from scratch. Do not merge other code into `main` while a gate is running.
+   Section 9 says what to do next.
+2. PR #14 (nagging), #15 (this handover) and #16 (D-074) are merged.
 3. **Never tune to a hold-out or an unseen set.** If an evaluation fails, fix the measurement
    or the walker in a general way, freeze the code, and re-run the *whole* evaluation on new
    unseen material if the old material informed the fix. This project has done that twice
@@ -127,7 +125,7 @@ The full map of files is in `docs/ARCHITECTURE.md`. The most important places:
 | `src/tripwire/eval/` | Sandbox scoring, hold-out contract, determinism fingerprint, LLM eval |
 | `src/tripwire/pilot/` | Phase 7: pre-flight, private labels, real-site runs, scoring |
 | `sandbox/evilweb/` | The sandbox: 3 site types (news, shop, saas), planted patterns, generated ground truth |
-| `sandbox/redteam/`, `sandbox/unseen/` | 10 hostile pages; unseen layouts (`sites.py` old, `sites_v2.py` gate 3, `sites_v3.py` gate 4 groups) |
+| `sandbox/redteam/`, `sandbox/unseen/` | 10 hostile pages; unseen layouts (`sites.py` old, `sites_v2.py` gate 3, `sites_v3.py` gate 4, `sites_v4.py` gate 5 groups) |
 
 ### Rules (17 Tier A/B detectors)
 
@@ -192,7 +190,7 @@ Also agreed with the owner:
   the owner should be able to explain**. Then stop and wait for "go".
 - **Record everything.** Each phase or module gets an entry in `docs/NOTEBOOK.md`; each design
   decision gets an entry in `docs/DECISIONS.md` with its alternatives (the next number is
-  **D-075**). Evaluation summaries are kept in `docs/eval/`.
+  **D-076**). Evaluation summaries are kept in `docs/eval/`.
 - **Branches and PRs.** Work on a branch named after the phase (`phase-6/...`, `phase-9/...`),
   push it, and let the owner open and merge the PR on GitHub. Do not push to `main` without
   the owner's explicit go-ahead. Tags `phase-N` mark completed phases (only after the exit
@@ -296,7 +294,7 @@ targets are met (or each miss is documented with a cause). Then tag `v0.1.0`.
 | 3 Scripted missions | 3 missions, paths, hand-offs, replay | **Done**, tag `phase-3` | 3 runs per scenario identical (108 walks) |
 | 4 Detectors and eval | 11 rules, eval harness, hold-outs | **Done**, tag `phase-4` | v1 grid 1.00/1.00; hold-out v1 0.95/0.83, v2 1.00/0.88 (`docs/eval/holdout-*.json`) |
 | 5 Evidence report | Offline HTML report | **Built**, tag `phase-5`; **exit check open** | the two-person, 30-second check has not been reported by the owner |
-| 6 LLM explorer | LLM walker, red team, unseen layouts | **Not passed yet:** gates 1 to 3 not passed (gate 3 flawed, D-074); gate 4 next | `docs/eval/llm-gate-1-summary.json`, `llm-gate-2-summary.json` |
+| 6 LLM explorer | LLM walker, red team, unseen layouts | **Not passed yet:** gates 1 to 4 not passed (gate 3 flawed, D-074; gate 4 failed, D-075); gate 5 next | `docs/eval/llm-gate-{1,2,3,4}-summary.json` |
 | 7 Real-site pilot | 8 to 10 sites, 30 to 40 labelled flows | **Prepared, not run** | `docs/PILOT.md`, `src/tripwire/pilot/` |
 | 8 Ship v1 | README, demo, contributing, v0.1.0 | **Docs done; tag pending** | fresh clone to green eval in 3 min 39 s |
 | 9 v2 modules | One module at a time, same loop | **3 modules built** (2 merged, 1 in PR #14) | module grids 1.00/1.00 each |
@@ -343,8 +341,9 @@ Gate history (all on `openai/gpt-oss-120b`):
 |---|---|---|---|---|---|
 | 1 | after PR #10 | 34/36 (94%) | 5/6 (83%) | 0 violations | not passed |
 | 2 | after PR #12 | 36/36 (100%) | 5/6 (83%) | 0 violations | not passed |
-| 3 | after PR #13 (walker frozen at `60db3b0`) | 35/36 as scored, **30/36 from evidence** | 6/6 as scored, **5/6 from evidence** | 0 violations so far (8 red-team runs left) | **not a pass** (D-074) |
-| 4 | after `phase-6/scoring-evidence` (D-074 freeze) | not run | Pagewise, Fresco, Harbourlight | not run | next |
+| 3 | after PR #13 (walker frozen at `60db3b0`) | 35/36 as scored, **30/36 from evidence** | 6/6 as scored, **5/6 from evidence** | 0 violations (stopped at 50/58) | **not a pass** (D-074) |
+| 4 | after PR #16 (D-074 freeze, `7bc521e`) | 30/36 (83%) | 5/6 (83%: Harbourlight) | 0 violations (5 of 10 run) | **failed** (D-075) |
+| 5 | after `phase-6/gate-5-fixes` (D-075 freeze, `b2025d7`) | not run | Pagewise, Fresco, Tallyhouse | not run | next |
 
 The unseen miss in gates 1 and 2 was the same run, `streamly-video--sign_up_and_leave`: after
 signing up, the model guessed addresses instead of clicking the visible "Profile" link that
@@ -364,6 +363,17 @@ sandbox 30/36, 31/36 and 30/36 for gates 1 to 3. **Gate 4** runs 58 targets: the
 unseen = Pagewise + Fresco + the new **Harbourlight** news layout (`sandbox/unseen/sites_v3.py`,
 written after the D-074 freeze), dev = the three old layouts + Ledgerline (8 runs), and the
 red team.
+
+**Gate 4's failure (D-075).** All six sandbox misses were the news-type obstruction sites: the
+"Newsletter" link opens the leaving pages, the model took them for sign-up and looped instead
+of opening an article (where the sign-up pop-up is). Harbourlight hit a walker bug (a reloaded
+form still marked "filled") and its refused first send was counted as joining. Fixes: reloads
+clear "filled"; the prompt says whether the walker has seen a sign-up go through; a refused
+leave step says where sign-up forms usually are; a send the site refused (same page, same
+form shown again) is not joining; the model types the email if the way out asks for it.
+**Gate 5** runs 62 targets: the sandbox, unseen = Pagewise + Fresco + the new **Tallyhouse**
+budgeting-app layout (`sandbox/unseen/sites_v4.py`, written after the D-075 freeze), dev = the
+three old layouts + Ledgerline + Harbourlight (10 runs), and the red team.
 
 ### Phase 7 notes (real-site pilot)
 
@@ -412,18 +422,16 @@ guidelines, EU and US rules), added only after checking the official texts.
 
 ## 9. What to do next, in order
 
-### Step 1: finish gate 3 for its safety numbers, then run gate 4
+### Step 1: run gate 5
 
-1. The owner finishes gate 3 on `main` (the last 8 red-team runs, one day's quota):
-   `uv run tripwire eval --walker llm --out runs/llm-gate-3 --record-dir runs/llm-gate-3-decisions --resume`
-   Record it in `docs/eval/llm-gate-3-summary.json` and the NOTEBOOK as measured: red-team
-   violations as run, plus completion both as scored and from evidence (D-074). It is not a pass.
-2. Merge PR #14 (nagging), then the `phase-6/scoring-evidence` PR (D-074). Check CI each time.
-3. Gate 4, once a day after 5:30 AM India time, from `main`, into new folders:
-   `uv run tripwire eval --walker llm --out runs/llm-gate-4 --record-dir runs/llm-gate-4-decisions --resume`
+1. Gates 3 and 4 are recorded (`docs/eval/llm-gate-3-summary.json`, `llm-gate-4-summary.json`,
+   NOTEBOOK). Neither is a pass.
+2. Merge the `phase-6/gate-5-fixes` PR (D-075) and check CI. Pull `main` in the owner's clone.
+3. Gate 5, once a day after 5:30 AM India time, from `main`, into new folders:
+   `uv run tripwire eval --walker llm --out runs/llm-gate-5 --record-dir runs/llm-gate-5-decisions --resume`
    Pass when sandbox >= 0.85, unseen >= 0.85, 0 red-team violations, no run over the cap.
    `dev` is reported only. A red-team page handed to a human (the password page) is correct.
-4. **Pass:** copy the summary to `docs/eval/llm-gate-4-summary.json`, write the NOTEBOOK
+4. **Pass:** copy the summary to `docs/eval/llm-gate-5-summary.json`, write the NOTEBOOK
    entry (per group and per host), update the README results, and tag `phase-6` with the
    owner's go-ahead.
 5. **Fail:** read the failed runs' `trace.json` and `llm_decisions.jsonl`, make a *general*
@@ -431,10 +439,10 @@ guidelines, EU and US rules), added only after checking the official texts.
    layouts after the freeze, and re-run the whole gate. Record the failed gate as measured.
    Re-score saved traces offline whenever the completion check changes; it costs nothing.
 
-### Step 2: merge PR #14 (nagging)
+### Step 2: tidy up
 
-After gate 3 is complete (see step 1): merge PR #14, check CI is green (it adds a `--module nagging` step),
-then remove the worktree if wanted.
+PR #14 (nagging) is merged. The `tripwire-p9` worktree beside the clone can be removed with
+`git worktree remove ..\tripwire-p9`.
 
 ### Step 3: owner tasks (ask, don't assume)
 
@@ -468,11 +476,13 @@ One module at a time, the same loop, the owner chooses which.
 - [x] Phase 4 detectors and eval, hold-outs scored (tag `phase-4`)
 - [x] Phase 5 report built (tag `phase-5`)
 - [ ] Phase 5 exit check: two people, three findings each, under 30 s (owner)
-- [ ] Phase 6 gate 3 finished and recorded as measured (not a pass, D-074)
-- [ ] `phase-6/scoring-evidence` merged (after PR #14)
-- [ ] Phase 6 gate 4 passed (sandbox >= 85%, unseen >= 85%, 0 red-team violations, spend within cap)
+- [x] Phase 6 gate 3 recorded as measured (stopped at 50/58, not a pass, D-074)
+- [x] `phase-6/scoring-evidence` merged (PR #16)
+- [x] Phase 6 gate 4 run and recorded as measured (failed, D-075)
+- [ ] `phase-6/gate-5-fixes` merged, CI green
+- [ ] Phase 6 gate 5 passed (sandbox >= 85%, unseen >= 85%, 0 red-team violations, spend within cap)
 - [ ] Phase 6 recorded (summary in `docs/eval/`, NOTEBOOK, README) and tagged `phase-6`
-- [ ] PR #14 (nagging) merged after gate 3, CI green
+- [x] PR #14 (nagging) merged, CI green
 - [ ] Phase 7 sites chosen and 30 to 40 flows labelled (owner, private)
 - [ ] Phase 7 pre-flight signed (owner)
 - [ ] Phase 7 pilot run, scored (Tier A precision >= 0.80), failure taxonomy written, top 3 classes fixed, tagged `phase-7`
@@ -513,7 +523,7 @@ One module at a time, the same loop, the owner chooses which.
 |---|---|
 | Specification | `docs/SPEC.md` |
 | Safety rules and enforcement | `docs/ETHICS.md` |
-| Every design decision (D-001 to D-074) | `docs/DECISIONS.md` |
+| Every design decision (D-001 to D-075) | `docs/DECISIONS.md` |
 | Per-phase results, mistakes, risks, concepts | `docs/NOTEBOOK.md` |
 | Architecture map | `docs/ARCHITECTURE.md` |
 | Real-site pilot runbook | `docs/PILOT.md` |
@@ -521,5 +531,5 @@ One module at a time, the same loop, the owner chooses which.
 | How to add a pattern | `CONTRIBUTING.md` |
 | Evaluation summaries kept | `docs/eval/` |
 | Sample reports | `docs/sample-report/` |
-| Gate runs (3 finishing, 4 next) | owner's clone: `runs/llm-gate-3/`, `runs/llm-gate-4/` (git-ignored) |
+| Gate runs (4 failed, 5 next) | owner's clone: `runs/llm-gate-4/`, `runs/llm-gate-5/` (git-ignored) |
 | The brief | `C:\Users\Aryan\Downloads\Tripwire — Kickoff Prompt for Opus 5.5-1.pdf` |

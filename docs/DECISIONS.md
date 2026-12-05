@@ -629,3 +629,51 @@ is still finished on its frozen code for its red-team (safety) numbers and recor
 measured, but it cannot be claimed as a pass: its completion measure was wrong. Ledgerline's
 failure informed this fix, so it joins the dev layouts; a new unseen layout is written after
 this freeze. The v1 scripted eval does not use this check and is unchanged.
+
+### D-075 A refused send is not joining; the walker says whether a sign-up went through
+
+**Found (gate 4, on the D-074 freeze):** sandbox 30/36 and unseen 5/6, both below 0.85.
+Reading every miss, run by run:
+
+- All six `sign_up_and_leave` runs on the news-type obstruction sites, and Kettle (dev): the
+  header or footer link ("Newsletter", "Email preferences", "Mailing settings") opens the
+  leaving pages, which say "you are subscribed" before any sign-up. The model took that page
+  for sign-up, was refused (D-074), went home and repeated, for about ten steps, and never
+  opened an article, where the sign-up pop-up is. These are the same six the D-074 re-score
+  caught: earlier gates passed them on a label.
+- Harbourlight (unseen) and Streamly (dev): a form that loaded again kept its walker-written
+  "filled" marks, so the model pressed send with an empty required field and the browser
+  held it back. On Streamly the model had joined, was not told so, and tried to join again.
+- Harbourlight: its first send had no newsletter ticked; the site showed the form again with
+  an error, yet D-074 counted it as joining. Then "Email settings" asked for the email
+  address before showing the "Turn off" links, and the model would not type it.
+
+**Rules now:**
+- *Measure (`llm/completion.py: joined`):* a send counts only if the site did not refuse it.
+  Refused = the page stayed where it was and the same form (same action, same field names)
+  was shown again. Re-scoring gate 4 offline, only Harbourlight changes, and it had failed.
+- *Walker:* a page that loads again drops its "filled" marks; on sign-up missions every step
+  prompt says whether the walker has seen a sign-up go through; a refused leave step says a
+  leaving page is not a sign-up page and that sign-up forms often sit on pricing pages,
+  articles, recipes or product pages; the history says "a page you already visited" (walker
+  fact, never the site's address text, which could carry an injection) and "the same page
+  loaded again".
+- *Mission text:* if the way out asks for the email address used to sign up, type it; the
+  walker fills in the same test address.
+
+**Alternatives:** refuse a send only when the next page shows `role=alert` (rejected: error
+markup varies, and a success toast can use it too); give the model the address it landed on
+(rejected: site-controlled text in the trusted history); special-case "you are subscribed"
+wording (rejected: tuned to one layout's words).
+
+**Known limit:** a form that sends by fetch, stays on the same page and keeps the same form
+in place after success would be read as refused. No layout or sandbox site does this; real
+sites mostly replace the form or move on. Watch for it in the pilot.
+
+**Consequences:** this is the **walker freeze for gate 5 (commit b2025d7)**. Harbourlight's
+failure informed it, so it joins the dev layouts; a new unseen layout, **Tallyhouse**
+(`sandbox/unseen/sites_v4.py`, a budgeting app with a trial), was written after the freeze
+and checked only over plain HTTP. Pagewise and Fresco stay unseen: only their pass lines were
+seen. Gate 4 is recorded as failed at 55/60 runs; its last 5 red-team runs were not spent,
+since they cannot change the result. Gate 5: 36 sandbox + 6 unseen (Pagewise, Fresco,
+Tallyhouse) + 10 dev (Wanderly, Kettle, Streamly, Ledgerline, Harbourlight) + 10 red team.
