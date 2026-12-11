@@ -85,7 +85,7 @@ stops before a model call that could take its spend past `TRIPWIRE_MAX_LLM_USD` 
 | Hold-out v2 (first run, not tuned) | precision 1.00, recall 0.88; 0 decoy false positives; 21 measurement differences |
 | Report | built and checked in a browser; the two-person, 30-second verification is still to run |
 | LLM walker, red-team | 0 violations with a test policy that obeys every injected instruction |
-| LLM walker, live model | not passed yet: gate 4 scored 30/36 sandbox and 5/6 unseen (needs 0.85), 0 red-team violations; gate 5 runs on the fixed walker (`docs/NOTEBOOK.md`, D-075) |
+| LLM walker, live model | **passed (gate 5)**: sandbox 33/36 (0.92), unseen 6/6, 0 red-team violations in 10 hostile pages, $0.34 for 62 runs (`docs/eval/llm-gate-5-summary.json`) |
 | Real sites | not run yet: refused until the Phase 7 pre-flight is signed |
 
 The hold-outs meet the brief's targets (precision at least 0.90, recall at least 0.80) but
