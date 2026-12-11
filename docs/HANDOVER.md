@@ -11,9 +11,10 @@ repository on the day it was written; where a number is quoted, its source file 
 
 1. **Phase 6 is passed (update 2026-12-11).** Gate 5, on the D-075 freeze (PR #17): sandbox
    33/36 (0.92), unseen 6/6, 0 red-team violations, $0.34 for 62 runs. Gates 1 to 4 did not
-   pass (gate 3 flawed, D-074; gate 4 failed, D-075); all are recorded in the NOTEBOOK. The
-   `phase-6` tag waits for the owner's go-ahead. Section 9 says what to do next.
-2. PR #14 (nagging), #15 (this handover), #16 (D-074) and #17 (D-075) are merged.
+   pass (gate 3 flawed, D-074; gate 4 failed, D-075); all are recorded in the NOTEBOOK. Tagged
+   `phase-6` on 2026-12-11 (the merge of PR #18). Section 9 says what to do next.
+2. PR #14 (nagging), #15 (this handover), #16 (D-074), #17 (D-075) and #18 (gate-5 record)
+   are merged.
 3. **Never tune to a hold-out or an unseen set.** If an evaluation fails, fix the measurement
    or the walker in a general way, freeze the code, and re-run the *whole* evaluation on new
    unseen material if the old material informed the fix. This project has done that twice
@@ -292,7 +293,7 @@ targets are met (or each miss is documented with a cause). Then tag `v0.1.0`.
 | 3 Scripted missions | 3 missions, paths, hand-offs, replay | **Done**, tag `phase-3` | 3 runs per scenario identical (108 walks) |
 | 4 Detectors and eval | 11 rules, eval harness, hold-outs | **Done**, tag `phase-4` | v1 grid 1.00/1.00; hold-out v1 0.95/0.83, v2 1.00/0.88 (`docs/eval/holdout-*.json`) |
 | 5 Evidence report | Offline HTML report | **Built**, tag `phase-5`; **exit check open** | the two-person, 30-second check has not been reported by the owner |
-| 6 LLM explorer | LLM walker, red team, unseen layouts | **Passed at gate 5** (sandbox 0.92, unseen 1.00, 0 violations); gates 1 to 4 not passed; tag `phase-6` pending | `docs/eval/llm-gate-{1,2,3,4,5}-summary.json` |
+| 6 LLM explorer | LLM walker, red team, unseen layouts | **Done**, tag `phase-6`; passed at gate 5 (sandbox 0.92, unseen 1.00, 0 violations); gates 1 to 4 not passed | `docs/eval/llm-gate-{1,2,3,4,5}-summary.json` |
 | 7 Real-site pilot | 8 to 10 sites, 30 to 40 labelled flows | **Prepared, not run** | `docs/PILOT.md`, `src/tripwire/pilot/` |
 | 8 Ship v1 | README, demo, contributing, v0.1.0 | **Docs done; tag pending** | fresh clone to green eval in 3 min 39 s |
 | 9 v2 modules | One module at a time, same loop | **3 modules built** (2 merged, 1 in PR #14) | module grids 1.00/1.00 each |
@@ -423,8 +424,8 @@ guidelines, EU and US rules), added only after checking the official texts.
 ### Step 1: close Phase 6
 
 1. Gate 5 passed and is recorded (`docs/eval/llm-gate-5-summary.json`, NOTEBOOK, README).
-2. With the owner's go-ahead, tag `phase-6` on `main` after the gate-5 record PR is merged:
-   `git tag -a phase-6 -m "Phase 6: LLM explorer, gate 5 passed"` then `git push origin phase-6`.
+2. Done: `phase-6` is tagged on `main` at the merge of the gate-5 record (PR #18), with the
+   owner's go-ahead, and pushed.
 3. Open risks carried into Phase 7 (NOTEBOOK, gate 5): the model can call done one step
    before the leave path ends; a pop-up is not always closed before clicking behind it.
    Any walker change from here needs a new gate on new unseen layouts, as before.
@@ -472,7 +473,7 @@ One module at a time, the same loop, the owner chooses which.
 - [x] `phase-6/gate-5-fixes` merged (PR #17)
 - [x] Phase 6 gate 5 passed (sandbox 0.92, unseen 1.00, 0 red-team violations, spend within cap)
 - [x] Phase 6 recorded (summary in `docs/eval/`, NOTEBOOK, README)
-- [ ] Phase 6 tagged `phase-6` (owner's go-ahead)
+- [x] Phase 6 tagged `phase-6` (2026-12-11, merge of PR #18)
 - [x] PR #14 (nagging) merged, CI green
 - [ ] Phase 7 sites chosen and 30 to 40 flows labelled (owner, private)
 - [ ] Phase 7 pre-flight signed (owner)
