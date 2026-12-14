@@ -19,9 +19,14 @@ from pydantic import Field, HttpUrl, model_validator
 from tripwire.detectors.rules import RULES
 from tripwire.schemas.common import Model, NonEmptyStr
 from tripwire.schemas.trace import MissionName, SiteType
+from tripwire.textfile import read_user_text
 
 LABELS_FILE = Path("private/pilot/labels.yaml")
 RUNS_DIR = Path("private/pilot/runs")
+
+
+class LabelsError(Exception):
+    pass
 
 
 class Site(Model):
@@ -76,7 +81,15 @@ class Labels(Model):
 
 
 def load_labels(path: Path = LABELS_FILE) -> Labels:
-    return Labels.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    if not path.is_file():
+        raise LabelsError(
+            f"no labels file at {path}. Run `tripwire pilot labels` for an example, "
+            "then write your own labels there."
+        )
+    try:
+        return Labels.model_validate(yaml.safe_load(read_user_text(path)))
+    except (ValueError, yaml.YAMLError) as err:  # pydantic's ValidationError is a ValueError
+        raise LabelsError(f"{path} is not a valid labels file: {err}") from err
 
 
 EXAMPLE = """\

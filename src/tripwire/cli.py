@@ -25,13 +25,14 @@ from tripwire.mission import load_mission
 from tripwire.report.replay import render
 from tripwire.schemas.io import read_trace, write_model
 from tripwire.schemas.trace import SiteType
+from tripwire.textfile import read_user_text
 
 
 def load_dotenv(path: Path = Path(".env")) -> None:
     """KEY=value lines from .env, without overriding variables already set."""
     if not path.is_file():
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in read_user_text(path).splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -123,7 +124,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 def _cmd_pilot(args: argparse.Namespace) -> int:
     import json
 
-    from tripwire.pilot.labels import EXAMPLE, LABELS_FILE, RUNS_DIR, load_labels
+    from tripwire.pilot.labels import EXAMPLE, LABELS_FILE, RUNS_DIR, LabelsError, load_labels
     from tripwire.pilot.preflight import PREFLIGHT_FILE, PreflightError, load_preflight, template
 
     if args.pilot_command == "preflight":
@@ -137,15 +138,20 @@ def _cmd_pilot(args: argparse.Namespace) -> int:
             return 0
         print(template(), end="")
         return 0
-    if args.pilot_command == "labels":
-        if args.check:
-            labels = load_labels(Path(args.file or LABELS_FILE))
-            print(f"{len(labels.sites)} sites, {len(labels.flows)} flows, "
-                  f"{len(labels.runs())} runs")  # fmt: skip
-            return 0
+    if args.pilot_command == "labels" and not args.check:
         print(EXAMPLE, end="")
         return 0
-    labels = load_labels(Path(args.labels or LABELS_FILE))
+    try:
+        labels = load_labels(
+            Path((args.file if args.pilot_command == "labels" else args.labels) or LABELS_FILE)
+        )
+    except LabelsError as err:
+        print(err, file=sys.stderr)
+        return 1
+    if args.pilot_command == "labels":
+        print(f"{len(labels.sites)} sites, {len(labels.flows)} flows, "
+              f"{len(labels.runs())} runs")  # fmt: skip
+        return 0
     runs = Path(args.runs or RUNS_DIR)
     if args.pilot_command == "run":
         from tripwire.pilot.runner import run_pilot

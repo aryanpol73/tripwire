@@ -14,6 +14,7 @@ import yaml
 from pydantic import ValidationError
 
 from tripwire.schemas.common import Model, NonEmptyStr
+from tripwire.textfile import read_user_text
 
 PREFLIGHT_FILE = Path("private/pilot/preflight.yaml")
 
@@ -59,8 +60,8 @@ def load_preflight(path: Path = PREFLIGHT_FILE) -> Preflight:
             "fill it in yourself, and keep it out of git."
         )
     try:
-        pre = Preflight.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    except (ValidationError, yaml.YAMLError) as err:
+        pre = Preflight.model_validate(yaml.safe_load(read_user_text(path)))
+    except (ValueError, ValidationError, yaml.YAMLError) as err:
         raise PreflightError(f"{path} is not a valid pre-flight file: {err}") from err
     missing = [key for key in CHECKS if pre.checks.get(key) is not True]
     if missing:
