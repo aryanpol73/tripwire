@@ -33,6 +33,12 @@ class Site(Model):
     id: NonEmptyStr  # a private alias used in reports, e.g. "news-1"
     url: HttpUrl
     type: SiteType
+    # Optional: where a mission starts instead of `url`, e.g. a product page for
+    # reach_payment, so the run measures the checkout rather than a catalogue search.
+    start_urls: dict[MissionName, HttpUrl] = Field(default_factory=dict)
+
+    def start_url(self, mission: str) -> str:
+        return str(self.start_urls.get(mission, self.url))
 
 
 class Flow(Model):
@@ -66,6 +72,13 @@ class Labels(Model):
         for s in self.sites:
             if urlsplit(str(s.url)).scheme != "https":
                 raise ValueError(f"site {s.id}: use the https URL")
+            host = urlsplit(str(s.url)).hostname or ""
+            for mission, start in s.start_urls.items():
+                parts = urlsplit(str(start))
+                if parts.scheme != "https" or parts.hostname != host:
+                    raise ValueError(
+                        f"site {s.id}: the {mission} start page must be https on {host}"
+                    )
         return self
 
     def site(self, site_id: str) -> Site:

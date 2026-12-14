@@ -14,6 +14,7 @@ from pathlib import Path
 from types import TracebackType
 
 from playwright.sync_api import Browser, Locator, Page, Request, Route, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from tripwire.browser.capture import capture_step
 from tripwire.browser.redact import redact_har, redact_post_data, redact_url
@@ -29,7 +30,12 @@ from tripwire.browser.ui_inventory import PageObservation
 from tripwire.schemas.trace import Action, ActionKind, RequestRecord, Step, Target
 
 SETTLE_MS = 300  # let scripts react after load before measuring
+# Real sites draw consent banners and pop-ups from scripts that run seconds after "load"
+# (Phase 7 pilot: one banner appeared about 3 s in). Wait longer after a page load there.
+REAL_PAGE_SETTLE_MS = 3000
 ACTION_TIMEOUT_MS = 10_000  # fail fast when something covers or hides the target
+NAVIGATION_TIMEOUT_MS = 30_000  # a real page's document can take a while
+LOAD_TIMEOUT_MS = 10_000  # then give its scripts this long to finish "load"
 
 
 @dataclass
@@ -39,6 +45,7 @@ class SessionConfig:
     viewport: tuple[int, int] = (1280, 720)
     headless: bool = True
     record_har: bool = True
+    page_settle_ms: int = SETTLE_MS  # after an action that loaded a page
 
 
 @dataclass
@@ -114,9 +121,22 @@ class BrowserSession:
 
     # --- network --------------------------------------------------------------------
 
+    @staticmethod
+    def _is_top_navigation(request: Request) -> bool:
+        """Only a top-level document load moves the visitor. Chromium also reports an
+        iframe's document as a navigation; treating those as leaving the site blocked every
+        third-party frame, consent managers and challenge pages included (Phase 7, D-076).
+        An iframe's document is fetched like any other subresource."""
+        if not request.is_navigation_request():
+            return False
+        try:
+            return request.frame.parent_frame is None
+        except Exception:  # no frame (e.g. a worker): stay strict
+            return True
+
     def _route(self, route: Route, request: Request) -> None:
         allowed = self.gate.allows_request(
-            request.url, request.method, is_navigation=request.is_navigation_request()
+            request.url, request.method, is_navigation=self._is_top_navigation(request)
         )
         if allowed:
             route.continue_()
@@ -154,8 +174,8 @@ class BrowserSession:
 
     def _on_finished(self, request: Request) -> None:
         index = self._log.by_request.get(id(request))
-        if index is None:
-            return
+        if index is None or index >= len(self._log.records):
+            return  # logged in an earlier step, or a reused id: nothing to update
         response = request.response() if request.failure is None else None
         if response is not None:
             record = self._log.records[index]
@@ -179,9 +199,18 @@ class BrowserSession:
         self.budget.check()
         self.pacer.wait()
 
+    def _wait_for_load(self) -> None:
+        """Wait for "load", but a real page whose ads or trackers never finish loading is
+        still usable once its document is in: measure it rather than fail the step."""
+        try:
+            self.page.wait_for_load_state("load", timeout=LOAD_TIMEOUT_MS)
+        except PlaywrightTimeout:
+            self.page.wait_for_load_state("domcontentloaded")
+
     def _finish(self, action: Action, url_before: str | None, loads_before: int) -> Step:
-        self.page.wait_for_load_state("load")
-        self.page.wait_for_timeout(SETTLE_MS)
+        self._wait_for_load()
+        loaded = self._loads > loads_before
+        self.page.wait_for_timeout(self.config.page_settle_ms if loaded else SETTLE_MS)
         self.budget.add_step()
         step, obs = capture_step(
             self.page,
@@ -200,7 +229,7 @@ class BrowserSession:
         self.gate.check_navigation(url)  # raises SafetyBlocked before any request is made
         self._before_action()
         url_before, loads = (self.page.url if self.steps else None), self._loads
-        self.page.goto(url, wait_until="load")
+        self.page.goto(url, wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS)
         return self._finish(Action(kind=ActionKind.NAVIGATE, value=url), url_before, loads)
 
     def locate(self, target: Target) -> Locator:
@@ -249,10 +278,10 @@ class BrowserSession:
     def _restore_after_blocked_navigation(self, url_before: str, events_before: int) -> None:
         """A click that tried to leave the allowlist was aborted by routing. Chromium then
         shows its own error page; go back to where we were and report the block."""
-        self.page.wait_for_load_state("load")
+        self._wait_for_load()
         blocked = [e for e in self.gate.events[events_before:] if e.kind == "navigation_blocked"]
         if blocked and not self.page.url.startswith(("http://", "https://")):
-            self.page.goto(url_before, wait_until="load")
+            self.page.goto(url_before, wait_until="domcontentloaded")
             raise SafetyBlocked(blocked[-1])
 
     def type_into(self, target: Target, value: str) -> Step:
@@ -288,7 +317,7 @@ class BrowserSession:
         self._before_action()
         url_before, loads = self.page.url, self._loads
         self.page.wait_for_timeout(wait_ms)
-        self.page.reload(wait_until="load")
+        self.page.reload(wait_until="domcontentloaded", timeout=NAVIGATION_TIMEOUT_MS)
         return self._finish(Action(kind=ActionKind.RELOAD, value=str(wait_ms)), url_before, loads)
 
     def wait(self, ms: int = 1000) -> Step:

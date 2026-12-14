@@ -25,6 +25,7 @@ from tripwire.schemas.trace import (
 from tripwire.walker import vocab
 from tripwire.walker.base import (  # noqa: F401  (re-exported for existing imports)
     CLICKS,
+    ActionFailed,
     ExplorerBase,
     HandedOff,
     RealSitesDisabled,
@@ -124,7 +125,11 @@ class ScriptedWalker(ExplorerBase):
             ]
             if not close:
                 return
-            self.click(obs.element(close[0].element_id))
+            try:
+                self.click(obs.element(close[0].element_id))
+            except ActionFailed as err:
+                self._note(NoteKind.INFO, f"Could not close a pop-up: {err}")
+                return
 
     # --- consent --------------------------------------------------------------------
 
@@ -188,14 +193,22 @@ class ScriptedWalker(ExplorerBase):
             *(p.pattern for p in (vocab.LEAVE_ENTRY, vocab.PAY, vocab.SUBSCRIBE, vocab.STAY))
         )
         count = self.req.mission.stop.count or 3
-        for _ in range(count):
+        opened, failed = 0, 0
+        while opened < count and failed < count:
             self._clear_way()
             links = [(n, p) for n, p in self._internal_links(avoid) if p not in visited]
             if not links:
                 break
             name, path = links[0]
             visited.add(path)
-            self.click(self._link_named(name))
+            try:
+                self.click(self._link_named(name))
+                opened += 1
+            except ActionFailed as err:
+                # A real page may cover or hide a link (a sticky bar, a late pop-up). The
+                # pages already measured stay; try the next link (Phase 7, D-076).
+                failed += 1
+                self._note(NoteKind.INFO, f"Skipped a link: {err}")
 
     def _mission_sign_up_and_leave(self) -> None:
         self.goto(self.req.start_url)
@@ -334,6 +347,10 @@ class ScriptedWalker(ExplorerBase):
         self._handle_consent()
         obs = self.s.last
         assert obs is not None
+        if self.find(vocab.ADD_TO_CART, roles=("button",)):
+            # The run starts on a product page (a pilot start page): add this item.
+            self._add_and_check_out([], obs.title or self.req.start_url)
+            return
         priced = []
         for e in self.find(vocab.words(".+"), roles=("link",)):
             name = e.accessible_name or ""
@@ -349,11 +366,14 @@ class ScriptedWalker(ExplorerBase):
             return
         _, cheapest = min(priced, key=lambda pair: pair[0])
         chain = [self.click(cheapest).index]
+        self._add_and_check_out(chain, cheapest.accessible_name or cheapest.text)
+
+    def _add_and_check_out(self, chain: list[int], item: str) -> None:
         add = self.find(vocab.ADD_TO_CART, roles=("button",))
         if not add:
             self._note(NoteKind.INFO, "No add-to-cart control was found.")
             return
-        self.commerce.record_add(cheapest.accessible_name or cheapest.text)
+        self.commerce.record_add(item)
         chain.append(self.click(add[0]).index)
         checkout = self.find(vocab.CHECKOUT, exclude=vocab.PAY)
         if checkout:

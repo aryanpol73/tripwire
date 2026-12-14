@@ -6,6 +6,7 @@ happens here in Python, where it is unit-tested.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
@@ -28,6 +29,8 @@ from tripwire.schemas.trace import (
     Timer,
     UiElement,
 )
+
+MEASURE_ATTEMPTS = 3
 
 
 @cache
@@ -182,13 +185,27 @@ def _collect_frame(frame: Frame) -> dict[str, Any] | None:
         return None
 
 
+def _collect_main(page: Page) -> tuple[dict[str, Any], list[float]]:
+    """The main frame's measurements. A real page may still be navigating (a redirect, a
+    client-side route change) when the step is captured: wait for it and try again."""
+    for attempt in range(MEASURE_ATTEMPTS):
+        main = _collect_frame(page.main_frame)
+        if main is not None:
+            try:
+                return main, page.evaluate("() => [window.scrollX, window.scrollY]")
+            except Exception:
+                pass
+        if attempt < MEASURE_ATTEMPTS - 1:
+            with contextlib.suppress(Exception):
+                page.wait_for_load_state("domcontentloaded")
+            page.wait_for_timeout(1000)
+    raise RuntimeError("could not measure the page")
+
+
 def collect_page(page: Page) -> PageObservation:
-    main = _collect_frame(page.main_frame)
-    if main is None:
-        raise RuntimeError("could not measure the page")
+    main, scroll = _collect_main(page)
     obs = PageObservation(url=main["url"], title=main["title"])
     raw_frames: list[tuple[str, dict, float, float]] = [("", main, 0.0, 0.0)]
-    scroll = page.evaluate("() => [window.scrollX, window.scrollY]")
     for k, frame in enumerate(page.frames[1:], start=1):
         data = _collect_frame(frame)
         element = frame.frame_element() if data else None
