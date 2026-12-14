@@ -1,5 +1,7 @@
 """Phase 7 preparation, offline: the pre-flight, the labels file, refusals and scoring."""
 
+import codecs
+import os
 import shutil
 from datetime import date, timedelta
 from pathlib import Path
@@ -8,8 +10,9 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from tripwire.cli import load_dotenv, main
 from tripwire.mission import load_mission
-from tripwire.pilot.labels import EXAMPLE, Labels
+from tripwire.pilot.labels import EXAMPLE, Labels, LabelsError, load_labels
 from tripwire.pilot.preflight import CHECKS, PreflightError, load_preflight, template
 from tripwire.pilot.score import score
 from tripwire.schemas.trace import Mode
@@ -55,6 +58,52 @@ def test_future_dated_preflight_is_refused(tmp_path):
 
 def test_complete_preflight_loads(tmp_path):
     assert load_preflight(write_preflight(tmp_path)).owner == "Owner"
+
+
+# --- files saved by Windows PowerShell ----------------------------------------------------
+
+
+def save_like_powershell_redirect(path, text):
+    """What `... > file` writes in Windows PowerShell 5.1: UTF-16 LE, a BOM, CRLF."""
+    path.write_bytes(codecs.BOM_UTF16_LE + text.replace("\n", "\r\n").encode("utf-16-le"))
+    return path
+
+
+def save_like_out_file_utf8(path, text):
+    """What `Out-File -Encoding utf8` writes in Windows PowerShell 5.1: a UTF-8 BOM, CRLF."""
+    path.write_bytes(codecs.BOM_UTF8 + text.replace("\n", "\r\n").encode("utf-8"))
+    return path
+
+
+def test_preflight_template_saved_by_a_powershell_redirect_is_read(tmp_path):
+    path = save_like_powershell_redirect(tmp_path / "preflight.yaml", template())
+    with pytest.raises(PreflightError, match=r"(?s)owner.*signed_on"):  # unfilled, but read
+        load_preflight(path)
+
+
+@pytest.mark.parametrize("save", [save_like_powershell_redirect, save_like_out_file_utf8])
+def test_signed_preflight_saved_by_powershell_loads(tmp_path, save):
+    text = write_preflight(tmp_path).read_text(encoding="utf-8")
+    assert load_preflight(save(tmp_path / "saved.yaml", text)).owner == "Owner"
+
+
+@pytest.mark.parametrize("save", [save_like_powershell_redirect, save_like_out_file_utf8])
+def test_labels_saved_by_powershell_load(tmp_path, save):
+    labels = load_labels(save(tmp_path / "labels.yaml", EXAMPLE))
+    assert labels.runs() == [("news-1", "first_visit")]
+
+
+def test_a_file_in_another_encoding_is_named_not_a_traceback(tmp_path):
+    path = tmp_path / "labels.yaml"
+    path.write_bytes(EXAMPLE.replace("Manage options", "G\xe9rer").encode("cp1252"))
+    with pytest.raises(LabelsError, match="save it as UTF-8"):
+        load_labels(path)
+
+
+def test_dotenv_saved_by_a_powershell_redirect_is_read(tmp_path, monkeypatch):
+    monkeypatch.delenv("TRIPWIRE_TEST_DOTENV", raising=False)
+    load_dotenv(save_like_powershell_redirect(tmp_path / ".env", "TRIPWIRE_TEST_DOTENV=yes\n"))
+    assert os.environ["TRIPWIRE_TEST_DOTENV"] == "yes"
 
 
 # --- refusals before any browser starts ---------------------------------------------------
@@ -104,6 +153,17 @@ def test_labels_are_checked(change, error):
     change(data)
     with pytest.raises(ValidationError, match=error):
         Labels.model_validate(data)
+
+
+def test_labels_check_reports_a_bad_file_without_a_traceback(tmp_path, capsys):
+    data = yaml.safe_load(EXAMPLE)
+    data["flows"][0]["rule"] = "consent.nonsense"
+    path = tmp_path / "labels.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert main(["pilot", "labels", "--check", "--file", str(path)]) == 1
+    assert "unknown rule" in capsys.readouterr().err
+    assert main(["pilot", "labels", "--check", "--file", str(tmp_path / "nope.yaml")]) == 1
+    assert "no labels file" in capsys.readouterr().err
 
 
 # --- scoring -----------------------------------------------------------------------------

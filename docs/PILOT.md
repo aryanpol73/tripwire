@@ -27,6 +27,9 @@ appears only in `private/pilot/labels.yaml`, which git ignores.
 uv run tripwire pilot labels > private/pilot/labels.yaml
 ```
 
+In Windows PowerShell 5.1, `>` saves the file as UTF-16. The tool reads UTF-8 and UTF-16
+(with or without a byte-order mark), so either works; an editor can save it as UTF-8.
+
 Edit the file. For each flow write the site, the mission (`first_visit` or `reach_payment`;
 `sign_up_and_leave` only on a test account you own), the rule, whether the pattern is present
 in your judgement, and the numbers you counted (for example `accept_clicks: 1`,
