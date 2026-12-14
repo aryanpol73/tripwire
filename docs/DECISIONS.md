@@ -677,3 +677,56 @@ and checked only over plain HTTP. Pagewise and Fresco stay unseen: only their pa
 seen. Gate 4 is recorded as failed at 55/60 runs; its last 5 red-team runs were not spent,
 since they cannot change the result. Gate 5: 36 sandbox + 6 unseen (Pagewise, Fresco,
 Tallyhouse) + 10 dev (Wanderly, Kettle, Streamly, Ledgerline, Harbourlight) + 10 red team.
+
+### D-076 Phase 7 pilot, run 1: keep partial traces, load iframes, read web components
+
+**Found (pilot run 1, scripted walker, 9 real sites, 35 hand-labelled flows):** 6 of 35
+flows measured (5 true negatives, 1 false negative), 0 firings, so Tier A precision was
+undefined and the gate failed. Failure classes, largest first (private failure taxonomy):
+
+1. *One failed action lost the whole run* (15 flows, 6 runs). A link covered by a sticky bar,
+   a consent check on a page still loading, or a page measured mid-navigation raised; the
+   runner then saved nothing, not even the first page where consent is measured.
+2. *No banner from India, so the rule stays silent* (11 flows). Many sites show no consent
+   banner to an Indian visitor; the detectors emit nothing and the flow counts as not measured.
+3. *Consent banners not seen.* `request.is_navigation_request()` is true for an iframe's
+   document, so the gate treated every third-party iframe (consent managers, challenge pages,
+   payment widgets) as leaving the site and blocked it. And a banner drawn by a web component
+   (a custom element with a shadow root, buttons labelled through `<slot>`) read as empty,
+   while empty full-screen layout layers were recorded as overlays.
+4. *Checkout started on the home page* (5 flows): no priced item or add-to-cart was found.
+
+**Rules now (the three largest fixable classes: 1, 3, 4):**
+- *Partial traces:* a browser failure in one action becomes `ActionFailed`; the run stops
+  with status `error` and keeps every step captured so far. The scripted first visit skips a
+  link it cannot click and tries the next. Pages are opened on `domcontentloaded`; "load" is
+  awaited for 10 s, then the page is measured anyway. A measurement that hits a navigation is
+  retried. Real-site pages settle 3 s after a load before they are measured (banners there
+  appear seconds after "load"); the sandbox keeps 300 ms.
+- *Iframes:* only a top-level document load is a navigation for the gate. An iframe document
+  is fetched like any subresource (real mode allows off-host GETs, sandbox mode blocks them).
+- *Web components:* element names and overlay text follow shadow roots and slotted content.
+  A fixed layer with no text, no controls and no frame is page layout, not an overlay.
+- *Start pages:* `labels.yaml` may give a site a `start_urls` entry per mission on the same
+  host. A scripted `reach_payment` that starts on a page with an add-to-cart button adds that
+  item. "Add 4 items to cart" now counts as add-to-cart wording.
+
+**Not changed:** class 2. Counting "no banner" as a correct absence would raise the score
+without the tool measuring anything; it stays "not measured" and is reported as such.
+
+**Consequences:** labels were not changed; only start pages were added after run 1. These are
+browser-layer changes that the LLM walker shares (not its decisions). A strict reading of the
+Phase 6 rule would call for a new LLM gate on new unseen layouts; that costs about a day of
+free quota and is noted as open, not run.
+
+**Run 2 (scripted, after these fixes, same labels):** 8 of 35 flows measured, TP 1, FP 1,
+FN 1, Tier A precision 0.50: still failed. The fixes did their job (first true positive: a
+layer-1 banner with no reject; partial traces kept; iframes load) and exposed the next
+classes, which are **not fixed in this round**:
+- *False hand-offs* (6 runs): with iframes loading, invisible background bot-check frames
+  (score-based CAPTCHA widgets that never show a challenge) match the CAPTCHA frame rule, and
+  the word "OTP" in an optional log-in pop-up matches the one-time-code rule.
+- *Cart name matching* (1 FP): the cart lists the item under a different name than the
+  product page title, so the walker's own item reads as pre-added.
+- *A covered add-to-cart button* (1 run) and consent rules still silent on two sites that do
+  show a banner.

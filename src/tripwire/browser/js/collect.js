@@ -19,6 +19,28 @@
   const ancestors = function* (el) { for (let p = parentOf(el); p; p = parentOf(p)) yield p; };
   const inShadow = (el) => el.getRootNode() instanceof ShadowRoot;
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  // Rendered text through shadow roots and <slot>s. innerText stops at a shadow root and
+  // does not follow slotted content, so a web-component button (a <button> in a shadow
+  // root whose label is slotted in from outside) reads as empty without this.
+  const flatText = (node) => {
+    const parts = [];
+    const visit = (n) => {
+      if (n.nodeType === 3) { parts.push(n.textContent); return; }
+      if (n.nodeType === 1) {
+        const tag = n.tagName.toLowerCase();
+        if (tag === "style" || tag === "script" || tag === "template") return;
+        if (tag === "slot") {
+          const assigned = n.assignedNodes({ flatten: true });
+          (assigned.length ? assigned : [...n.childNodes]).forEach(visit);
+          return;
+        }
+        if (n.shadowRoot) { n.shadowRoot.childNodes.forEach(visit); return; }
+      } else if (n.nodeType !== 11) return;
+      n.childNodes.forEach(visit);
+    };
+    visit(node);
+    return clean(parts.join(" "));
+  };
 
   // ---- roles and accessible names (a pragmatic subset of ARIA / accname) -------------
   const INPUT_ROLES = { checkbox: "checkbox", radio: "radio", submit: "button", button: "button", reset: "button",
@@ -65,7 +87,7 @@
       if (clean(el.placeholder)) return clean(el.placeholder);
       return clean(el.title) || null;
     }
-    const content = clean(el.innerText || el.textContent);
+    const content = clean(el.innerText || el.textContent) || flatText(el);
     return content || clean(el.title) || clean(el.getAttribute("alt")) || null;
   };
 
@@ -152,7 +174,7 @@
     const isInput = ["input", "select", "textarea"].includes(el.tagName.toLowerCase());
     elements.push({
       id, role: roleOf(el) || "generic", tag: el.tagName.toLowerCase(),
-      text: isInput ? "" : clean(el.innerText || el.textContent),
+      text: isInput ? "" : clean(el.innerText || el.textContent) || flatText(el),
       name: nameOf(el),
       bbox: box(r), visible: isVisible(el, r), offScreen: offScreen(r),
       inViewport: r.right > 0 && r.bottom > 0 && r.left < vw && r.top < vh,
@@ -182,7 +204,21 @@
   });
   const outermost = candidates.filter((el) => ![...ancestors(el)].some((a) => candidates.includes(a)));
   const contains = (outer, node) => { for (let n = node; n; n = parentOf(n)) if (n === outer) return true; return false; };
-  const overlays = outermost.map((el, i) => {
+  // innerText skips shadow roots, so a banner drawn by a custom element (<x-cookie-consent>
+  // with its own shadow root) read as empty. Add the rendered text of the shadow hosts in it.
+  const overlayText = (el) => {
+    const hosts = [el, ...el.querySelectorAll("*")].filter((n) => n.shadowRoot);
+    return clean([clean(el.innerText), ...hosts.map(flatText)].join(" "));
+  };
+  // A fixed, full-screen layer with no words, no controls and no frame is page layout (an
+  // empty portal or backdrop container), not something shown to the visitor.
+  const isEmptyLayer = (el) => {
+    const role = el.getAttribute("role");
+    const dialogish = role === "dialog" || role === "alertdialog" || el.getAttribute("aria-modal") === "true" || el.tagName.toLowerCase() === "dialog";
+    if (dialogish || el.tagName.toLowerCase() === "iframe" || el.querySelector("iframe")) return false;
+    return !overlayText(el) && ![...ids.keys()].some((node) => contains(el, node));
+  };
+  const overlays = outermost.filter((el) => !isEmptyLayer(el)).map((el, i) => {
     const r = el.getBoundingClientRect();
     const area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
     let hits = 0, total = 0;
@@ -197,7 +233,7 @@
       id: "o" + (i + 1), tag: el.tagName.toLowerCase(), role: el.getAttribute("role"),
       ariaModal: el.getAttribute("aria-modal") === "true", label: el.getAttribute("aria-label"),
       bbox: box(r), coverage: Math.min(1, area / (vw * vh)), blocks: hits === total, z: zOf(el),
-      text: clean(el.innerText).slice(0, 600), controls, isFrame: el.tagName.toLowerCase() === "iframe",
+      text: overlayText(el).slice(0, 600), controls, isFrame: el.tagName.toLowerCase() === "iframe",
     };
   });
 

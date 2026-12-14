@@ -211,3 +211,14 @@ def test_score_reports_measurement_disagreements(tmp_path):
     result = score(labels, runs)
     assert result["measurement_disagreements"]["f1"]["accept_clicks"]["label"] == 99
     assert result["tier_a"]["precision"] == 1.0 and result["gate_passed"] is True
+
+
+def test_a_site_may_start_a_mission_on_another_page_of_the_same_host():
+    data = yaml.safe_load(EXAMPLE)
+    data["sites"][0]["start_urls"] = {"reach_payment": "https://example.org/p/glass"}
+    site = Labels.model_validate(data).site("news-1")
+    assert site.start_url("reach_payment") == "https://example.org/p/glass"
+    assert site.start_url("first_visit") == "https://example.org/"
+    data["sites"][0]["start_urls"] = {"reach_payment": "https://elsewhere.example/p/glass"}
+    with pytest.raises(ValidationError, match=r"start page must be https on example\.org"):
+        Labels.model_validate(data)

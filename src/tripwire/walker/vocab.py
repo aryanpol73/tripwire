@@ -15,7 +15,7 @@ def words(*alternatives: str) -> re.Pattern[str]:
 
 
 # --- shopping ---------------------------------------------------------------------
-ADD_TO_CART = words(r"add\s+(to\s+)?(cart|bag|basket)", r"add\s+item")
+ADD_TO_CART = words(r"add\s+(\d+\s+items?\s+)?(to\s+)?(cart|bag|basket)", r"add\s+item")
 CHECKOUT = words(r"checkout", r"check\s+out")
 PAY = words(r"pay(ment)?", r"place\s+(my\s+)?order", r"buy\s+now", r"pay\s+securely")
 

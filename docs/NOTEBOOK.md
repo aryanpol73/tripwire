@@ -1096,3 +1096,38 @@ parts of the sandbox on a label, and the honest measure (D-074, D-075) cost two 
 (2) Fixes informed by a layout's failure retire that layout from the unseen set; Tallyhouse,
 written after the freeze, scored 2/2. (3) Reading the misses of a passing gate is still
 required: they are where the next real-site failures will come from.
+
+## Phase 7 — pilot runs 1 and 2: failed, and why (2026-12-14)
+
+Nine public sites of four types (news, shop, SaaS, travel), 35 flows labelled by hand before
+any run. **Who labelled:** Claude, browsing each site in the desktop app's browser pane, at
+the owner's request; the owner did not review the labels. The same model designed the
+detectors, so the labels are not fully independent. **Phase 5 exit check:** not done (the
+owner declined it); the pilot ran anyway, on the owner's decision. Site names and findings
+stay private (`private/pilot/`).
+
+| Run | Walker | Measured | TP | FP | FN | Tier A precision | Gate |
+|---|---|---|---|---|---|---|---|
+| 1 | scripted | 6 / 35 | 0 | 0 | 1 | undefined | failed |
+| 2 | scripted, after D-076 | 8 / 35 | 1 | 1 | 1 | 0.50 | failed |
+
+Run 1 showed the sandbox had hidden four things real sites do: a click can be covered or a
+page can still be moving (and one failure threw the whole run away); third-party iframes
+(where consent managers live) were blocked because Chromium calls an iframe's document a
+navigation; banners drawn by web components read as empty; and checkout needs a product page.
+D-076 fixed those three largest classes. Run 2 measured more and found its first true
+positive, then hit the next layer: invisible bot-check frames and an optional "OTP" log-in
+pop-up now read as hand-offs (6 runs), and a cart name mismatch made one false positive.
+
+Not measured is the biggest number in both runs. Many sites show no consent banner to a
+visitor from India, so the consent rules stay silent; that is reported, not counted as a
+correct absence. The LLM walker pilot was not run: it shares the browser layer and would stop
+at the same false hand-offs.
+
+**Three concepts.**
+1. *A sandbox hides the failure modes you did not build.* Every run-1 class is something the
+   Evil Web never did: late banners, shadow-DOM buttons, iframes, sticky bars over links.
+2. *Fixing one layer exposes the next.* Letting iframes load was right, and it immediately
+   surfaced bot-check frames that the old block had been hiding.
+3. *Undefined precision is not a pass.* With 0 firings precision is undefined; with 2 it is
+   0.50. Either way, too few measured flows is itself the finding.

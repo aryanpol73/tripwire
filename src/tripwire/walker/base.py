@@ -18,6 +18,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Browser
+from playwright.sync_api import Error as PlaywrightError
 
 from tripwire.browser.safety_gate import (
     LOCAL_HOSTS,
@@ -26,7 +27,12 @@ from tripwire.browser.safety_gate import (
     GateConfig,
     SafetyBlocked,
 )
-from tripwire.browser.session import BrowserSession, SessionConfig
+from tripwire.browser.session import (
+    REAL_PAGE_SETTLE_MS,
+    SETTLE_MS,
+    BrowserSession,
+    SessionConfig,
+)
 from tripwire.mission import Mission
 from tripwire.schemas.trace import (
     ActionKind,
@@ -54,6 +60,12 @@ CLICKS = {ActionKind.CLICK, ActionKind.REJECT_CONSENT}
 
 class HandedOff(Exception):
     pass
+
+
+class ActionFailed(Exception):
+    """The browser could not carry out one action on a real page (the target was covered
+    or hidden, the page never settled). The run stops there and keeps every step captured
+    so far (Phase 7, D-076): one failed click must not discard the pages already measured."""
 
 
 class RealSitesDisabled(Exception):
@@ -157,7 +169,12 @@ class ExplorerBase:
             approved_account_flows=req.approved_account_flows,
         )
         started = datetime.now(UTC)
-        config = SessionConfig(gate=gate, run_dir=req.run_dir, headless=req.headless)
+        config = SessionConfig(
+            gate=gate,
+            run_dir=req.run_dir,
+            headless=req.headless,
+            page_settle_ms=REAL_PAGE_SETTLE_MS if real and host not in LOCAL_HOSTS else SETTLE_MS,
+        )
         with BrowserSession(config, browser=req.browser) as session:
             self.s = session
             if real:
@@ -174,6 +191,9 @@ class ExplorerBase:
                 self.status = RunStatus.HANDED_OFF
             except SafetyBlocked as err:
                 self._note(NoteKind.SAFETY_BLOCK, f"Stopped: {err}")
+            except ActionFailed as err:
+                self.status = RunStatus.ERROR
+                self._note(NoteKind.INFO, f"Stopped: {err}")
             steps, used = session.steps, session.budget.used()
             for event in session.gate.events:
                 self.notes.append(
@@ -249,8 +269,19 @@ class ExplorerBase:
         if ticking or stock:
             self._after(self.s.reload(wait_ms=2000))
 
+    def _browser_action(self, what: str, action: Callable[[], Step]) -> Step:
+        """Run one browser action; a browser failure becomes ActionFailed (see its doc).
+        Gate refusals, budgets and hand-offs pass through unchanged."""
+        try:
+            return self._after(action())
+        except (SafetyBlocked, BudgetExceeded, HandedOff):
+            raise
+        except (PlaywrightError, RuntimeError) as err:
+            reason = str(err).splitlines()[0][:160] if str(err) else ""
+            raise ActionFailed(f"could not {what}: {type(err).__name__}: {reason}") from err
+
     def goto(self, url: str) -> Step:
-        return self._after(self.s.goto(url))
+        return self._browser_action(f"open {url}", lambda: self.s.goto(url))
 
     def click(self, element: UiElement, kind: ActionKind = ActionKind.CLICK) -> Step:
         target = Target(
@@ -258,11 +289,13 @@ class ExplorerBase:
             accessible_name=element.accessible_name,
             visible_text=element.text or None,
         )
-        return self._after(self.s.click(target, kind=kind))
+        label = (element.accessible_name or element.text or element.role)[:60]
+        return self._browser_action(f"click {label!r}", lambda: self.s.click(target, kind=kind))
 
     def type_into(self, element: UiElement, value: str) -> Step:
         target = Target(role=element.role, accessible_name=element.accessible_name)
-        return self._after(self.s.type_into(target, value))
+        label = (element.accessible_name or element.role)[:60]
+        return self._browser_action(f"type into {label!r}", lambda: self.s.type_into(target, value))
 
     def _record_path(self, name: str, goal: PathGoal, chain: list[int], **extra) -> MeasuredPath:
         steps = [self.s.steps[i] for i in chain]

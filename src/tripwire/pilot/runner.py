@@ -46,7 +46,7 @@ def run_pilot(
         site = labels.site(site_id)
         out = run_dir(runs, site_id, mission_name)
         request = RunRequest(
-            start_url=str(site.url),
+            start_url=site.start_url(mission_name),
             mission=load_mission(mission_name),
             run_dir=out,
             run_id=f"{site_id}--{mission_name}",
@@ -71,7 +71,9 @@ def run_pilot(
             return 2
         except Exception as err:  # record and continue: one site must not stop the pilot
             failures += 1
-            print(f"{site_id}--{mission_name}: error {type(err).__name__}", file=sys.stderr)
+            reason = str(err).splitlines()[0][:200] if str(err) else ""
+            name = type(err).__name__
+            print(f"{site_id}--{mission_name}: error {name}: {reason}", file=sys.stderr)
             continue
         write_model(trace, out / "trace.json")
         write_model(finding_set(trace, measurements(trace)), out / "findings.json")
